@@ -1,4 +1,7 @@
+from datetime import date
+
 from django.templatetags.static import static
+from django.utils.dateformat import format as date_format
 from django_bolt import BoltAPI, Request
 from django_bolt.concurrency import sync_to_thread
 from django_bolt.exceptions import NotFound
@@ -6,7 +9,15 @@ from django_bolt.health import register_health_checks
 from django_bolt.responses import FileResponse, Redirect
 from django_bolt.shortcuts import render
 
-from schedule.models import Event, HomePageImages, Volunteer, format_day, format_time
+from schedule.models import (
+    EVENT_DAYS,
+    EVENT_FIRST_DAY,
+    Event,
+    HomePageImages,
+    Volunteer,
+    format_day,
+    format_time,
+)
 
 # Handlers are async and push ORM work through sync_to_thread explicitly: bolt only threads
 # sync handlers whose own body visibly calls the ORM, which misses calls made via helpers.
@@ -23,6 +34,7 @@ def events_for(volunteer_id: int) -> list[dict]:
     events = Event.objects.filter(volunteers=volunteer_id).select_related("type", "location").order_by("day", "start")
     return [
         {
+            "date": e.day.isoformat(),
             "day": format_day(e.day),
             "time": f"{format_time(e.start)} – {format_time(e.end)}",
             "name": e.name,
@@ -42,7 +54,14 @@ def images_version() -> str:
 
 
 def viewer_context() -> dict:
-    return {"volunteers": volunteer_options(), "images_version": images_version()}
+    # Day filter starts on today when it's an event day, otherwise the first day
+    today = date.today()  # Django sets the process TZ from TIME_ZONE (USE_TZ is off)
+    return {
+        "volunteers": volunteer_options(),
+        "images_version": images_version(),
+        "days": [{"value": d.isoformat(), "label": date_format(d, "F jS")} for d in EVENT_DAYS],
+        "default_day": (today if today in EVENT_DAYS else EVENT_FIRST_DAY).isoformat(),
+    }
 
 
 def home_image_path(kind: str) -> str | None:

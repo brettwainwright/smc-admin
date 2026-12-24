@@ -24,7 +24,11 @@
       letter-spacing: .14em; text-transform: uppercase; color: var(--brand-crimson);
     }
     main { max-width: 40rem; margin: 0 auto; padding: 1.5rem 1rem 6rem; }
-    h1 { margin: 0 0 1rem; font-size: 1.35rem; }
+    /* Heading kept for screen readers only; the logo already says what this is */
+    h1 {
+      position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden;
+      clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+    }
     h2 {
       margin: 1.75rem 0 .75rem; font-size: .9rem; font-weight: 800;
       letter-spacing: .08em; text-transform: uppercase; color: var(--brand-crimson);
@@ -36,6 +40,16 @@
     }
     select:focus {
       outline: none; border-color: var(--app-primary); box-shadow: 0 0 0 3px rgba(var(--app-primary-rgb), .18);
+    }
+    /* Side by side: the name picker takes twice the width of the day picker */
+    .filters { display: flex; gap: .75rem; align-items: flex-end; }
+    .filter { min-width: 0; }
+    .filter-volunteer { flex: 2; }
+    .filter-day { flex: 1; }
+    /* Too tight side by side on a phone, so stack them full width */
+    @media (max-width: 34rem) {
+      .filters { flex-direction: column; align-items: stretch; gap: 1rem; }
+      .filter-volunteer, .filter-day { flex: none; }
     }
     .muted { color: var(--app-muted); }
     .info {
@@ -82,11 +96,22 @@
   <main>
     <h1>Volunteer Schedule</h1>
     {% if volunteers %}
-    <label for="volunteer">Find your schedule</label>
-    <select id="volunteer">
-      <option value="" selected disabled>Choose your name</option>
-      {% for v in volunteers %}<option value="{{ v.id }}">{{ v.name }}</option>{% endfor %}
-    </select>
+    <div class="filters">
+      <div class="filter filter-volunteer">
+        <label for="volunteer">Find your schedule</label>
+        <select id="volunteer">
+          <option value="" selected disabled>Choose your name</option>
+          {% for v in volunteers %}<option value="{{ v.id }}">{{ v.name }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="filter filter-day">
+        <label for="day">Day</label>
+        <select id="day">
+          <option value="">All days</option>
+          {% for d in days %}<option value="{{ d.value }}"{% if d.value == default_day %} selected{% endif %}>{{ d.label }}</option>{% endfor %}
+        </select>
+      </div>
+    </div>
     <div id="schedule" aria-live="polite"></div>
     {% else %}
     <p class="info">No volunteers have signed up yet.</p>
@@ -116,6 +141,8 @@
     (function () {
       var select = document.getElementById("volunteer");
       if (!select) return;
+      var daySelect = document.getElementById("day");
+      var events = null;  // the chosen volunteer's events, filtered by day on display
       var output = document.getElementById("schedule");
       var cardTemplate = document.getElementById("event-card");
 
@@ -139,30 +166,39 @@
         return node;
       }
 
-      function show(events) {
+      function show() {
         output.replaceChildren();
-        if (!events.length) {
-          output.append(el("p", "info", "You're not scheduled for any events yet."));
+        if (!events) return;
+        var chosen = daySelect.value;
+        var shown = events.filter(function (event) { return !chosen || event.date === chosen; });
+        if (!shown.length) {
+          var label = daySelect.options[daySelect.selectedIndex].textContent;
+          output.append(el("p", "info", chosen
+            ? "You're not scheduled for any events on " + label + "."
+            : "You're not scheduled for any events yet."));
           return;
         }
-        output.append(el("p", "muted", events.length + " event" + (events.length === 1 ? "" : "s")));
-        // Events arrive sorted by day then start, so a new heading starts each day
+        output.append(el("p", "muted", shown.length + " event" + (shown.length === 1 ? "" : "s")));
+        // Events arrive sorted by day then start; with all days, a new heading starts each day
         var day = null;
-        events.forEach(function (event) {
-          if (event.day !== day) output.append(el("h2", null, (day = event.day)));
+        shown.forEach(function (event) {
+          if (!chosen && event.day !== day) output.append(el("h2", null, (day = event.day)));
           output.append(card(event));
         });
       }
 
+      daySelect.addEventListener("change", show);
+
       select.addEventListener("change", function () {
         var id = select.value;
+        events = null;
         fetch("/api/volunteers/" + encodeURIComponent(id) + "/events")
           .then(function (response) {
             if (!response.ok) throw new Error(response.status);
             return response.json();
           })
           // Ignore a slow response if they've already picked someone else
-          .then(function (events) { if (select.value === id) show(events); })
+          .then(function (data) { if (select.value === id) { events = data; show(); } })
           .catch(function () {
             output.replaceChildren(el("p", "info", "Couldn't load the schedule. Please try again."));
           });
