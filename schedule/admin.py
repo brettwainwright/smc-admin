@@ -46,6 +46,16 @@ def volunteer_bookings() -> dict[str, list]:
     return booked
 
 
+def volunteer_availability() -> dict[str, list]:
+    """Each volunteer's available stretches ([start, end] ISO datetimes, from their slots), for the event form's
+    "available" marker. Keys are strings to match the checkbox values. Volunteers with no slots are omitted."""
+    windows: dict[str, list] = {}
+    for volunteer in Volunteer.objects.prefetch_related("slots"):
+        if spans := volunteer.available_windows():
+            windows[str(volunteer.pk)] = [[start.isoformat(), end.isoformat()] for start, end in spans]
+    return windows
+
+
 @admin.register(Location)
 class LocationAdmin(admin.ModelAdmin):
     list_display = ["name"]
@@ -188,7 +198,11 @@ class EventAdmin(admin.ModelAdmin):
         return staffing_badge(obj.staff_count, obj.needed)
 
     def changeform_view(self, request, object_id=None, form_url="", extra_context=None):
-        extra_context = {**(extra_context or {}), "volunteer_bookings": volunteer_bookings()}
+        extra_context = {
+            **(extra_context or {}),
+            "volunteer_bookings": volunteer_bookings(),
+            "volunteer_availability": volunteer_availability(),
+        }
         return super().changeform_view(request, object_id, form_url, extra_context)
 
     # ---- Rosters and export ----

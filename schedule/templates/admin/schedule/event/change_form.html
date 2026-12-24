@@ -28,11 +28,28 @@
     cursor: pointer;
   }
   #content #id_volunteers input { margin: 0; }
+  /* "Available" marker: volunteer's slots overlap this event */
+  #content #id_volunteers .avail {
+    margin-left: auto;
+    padding: 0 .4rem;
+    border-radius: 999px;
+    font-size: .75rem;
+    font-weight: 600;
+    white-space: nowrap;
+    color: #0a5c2e;
+    background: #d4f0de;
+  }
+  #content #id_volunteers .avail[hidden] { display: none; }
+  html[data-theme="dark"] #content #id_volunteers .avail { color: #9fe3b8; background: #14452a; }
+  @media (prefers-color-scheme: dark) {
+    html:not([data-theme="light"]) #content #id_volunteers .avail { color: #9fe3b8; background: #14452a; }
+  }
 </style>
 {% endblock %}
 {% block admin_change_form_document_ready %}
 {{ block.super }}
 {{ volunteer_bookings|json_script:"volunteer-bookings" }}
+{{ volunteer_availability|json_script:"volunteer-availability" }}
 {% comment %}
   Hides the volunteer checkboxes of people already on an event overlapping this one's day/times
   (availability slots aren't checked), updating as the day or times change, and counts who's ticked.
@@ -42,6 +59,7 @@
 <script>
   (function () {
     var bookings = JSON.parse(document.getElementById("volunteer-bookings").textContent);
+    var availability = JSON.parse(document.getElementById("volunteer-availability").textContent);
     var day = document.getElementById("id_day");
     var start = document.getElementById("id_start");
     var end = document.getElementById("id_end");
@@ -53,7 +71,13 @@
     var match = location.pathname.match(/\/event\/(\d+)\/change\//);
     var eventId = match ? Number(match[1]) : null;
     var rows = Array.from(list.querySelectorAll("input[name=volunteers]")).map(function (box) {
-      return { box: box, row: box.closest("#id_volunteers > div") || box.parentElement };
+      var mark = document.createElement("span");
+      mark.className = "avail";
+      mark.textContent = "✓ available";
+      mark.title = "Their availability slots cover this event";
+      mark.hidden = true;
+      (box.closest("label") || box.parentElement).append(mark);
+      return { box: box, row: box.closest("#id_volunteers > div") || box.parentElement, mark: mark };
     });
     var note = document.createElement("p");
     note.className = "help";
@@ -88,19 +112,29 @@
       });
     }
 
+    // Their slots overlap the event (merely touching doesn't count), same rule as Volunteer.is_available_for
+    function isAvailable(id, from, until) {
+      return (availability[id] || []).some(function (a) {
+        return new Date(a[0]) < until && from < new Date(a[1]);
+      });
+    }
+
     function filterVolunteers() {
       var w = eventWindow();
-      var shown = 0, ticked = 0;
+      var shown = 0, ticked = 0, available = 0;
       rows.forEach(function (r) {
+        r.mark.hidden = !(w && isAvailable(r.box.value, w[0], w[1]));
         // Keep anyone ticked visible so a change of time never silently hides them;
         // if they clash, saving shows why
         r.row.hidden = !(r.box.checked || !w || isFree(r.box.value, w[0], w[1]));
         if (!r.row.hidden) shown++;
+        if (!r.row.hidden && !r.mark.hidden) available++;
         if (r.box.checked) ticked++;
       });
       var count = ticked + " selected" + (needed && needed.value ? " (needed: " + needed.value + ")" : "") + ".";
       note.textContent = w
-        ? shown + " of " + rows.length + " volunteers aren't already on another event at this time · " + count
+        ? shown + " of " + rows.length + " volunteers aren't already on another event at this time (" + available +
+          " marked available) · " + count
         : "Set the day, start, and end to see who's free. " + count;
     }
 
