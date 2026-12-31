@@ -15,7 +15,6 @@ from schedule.models import (
     Event,
     HomePageImages,
     Volunteer,
-    format_day,
     format_time,
 )
 
@@ -35,7 +34,7 @@ def events_for(volunteer_id: int) -> list[dict]:
     return [
         {
             "date": e.day.isoformat(),
-            "day": format_day(e.day),
+            "day": date_format(e.day, "l F jS"),
             "time": f"{format_time(e.start)} – {format_time(e.end)}",
             "name": e.name,
             "type": e.type.name if e.type else None,
@@ -59,7 +58,7 @@ def viewer_context() -> dict:
     return {
         "volunteers": volunteer_options(),
         "images_version": images_version(),
-        "days": [{"value": d.isoformat(), "label": date_format(d, "F jS")} for d in EVENT_DAYS],
+        "days": [{"value": d.isoformat(), "label": date_format(d, "l F jS")} for d in EVENT_DAYS],
         "default_day": (today if today in EVENT_DAYS else EVENT_FIRST_DAY).isoformat(),
     }
 
